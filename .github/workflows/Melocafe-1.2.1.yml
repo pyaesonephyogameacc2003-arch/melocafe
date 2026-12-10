@@ -1,18 +1,18 @@
-name: Build MeloCafe 1.2 iOS IPA
+name: Build MeloCafe iOS Device (IPA validation)
 
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Git tag, branch, or commit (e.g., 1.2 or main)"
+        description: "Git tag, branch, or commit to build"
         required: false
         default: ""
       vcpkg_triplet:
-        description: "vcpkg triplet from repo triplets/ directory"
+        description: "Device vcpkg triplet (must be arm64-ios)"
         required: false
         default: "arm64-ios"
       sdk_name:
-        description: "Apple SDK name (iphoneos or iphonesimulator)"
+        description: "Device SDK (iphoneos only)"
         required: false
         default: "iphoneos"
   workflow_call:
@@ -31,19 +31,36 @@ on:
         default: "iphoneos"
 
 env:
-  VCPKG_ROOT: "${{ github.workspace }}/dependencies/vcpkg"
+  VCPKG_ROOT: ${{ github.workspace }}/dependencies/vcpkg
   VCPKG_FORCE_DOWNLOADED_BINARIES: "true"
 
 jobs:
   build-melocafe-ios:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - name: Checkout MeloCafe
         uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref || github.ref }}
-          submodules: "recursive"
+          submodules: recursive
           fetch-depth: 0
+
+      - name: Validate device build inputs
+        shell: bash
+        env:
+          SDK_NAME: ${{ inputs.sdk_name || 'iphoneos' }}
+          VCPKG_TRIPLET: ${{ inputs.vcpkg_triplet || 'arm64-ios' }}
+        run: |
+          set -euo pipefail
+          if [[ "$SDK_NAME" != "iphoneos" ]]; then
+            echo "::error::This workflow creates device builds only. sdk_name must be iphoneos; simulator builds require a separate workflow and simulator triplet."
+            exit 1
+          fi
+          if [[ "$VCPKG_TRIPLET" != "arm64-ios" ]]; then
+            echo "::error::iPhone device builds require the arm64-ios vcpkg triplet."
+            exit 1
+          fi
+          echo "Validated SDK=$SDK_NAME TRIPLET=$VCPKG_TRIPLET"
 
       - name: Install build tools
         run: |
@@ -56,102 +73,72 @@ jobs:
           cmake-version: "3.29.0"
 
       - name: Bootstrap vcpkg
-        run: |
-          ls -la dependencies || true
-          if [ -f "./dependencies/vcpkg/bootstrap-vcpkg.sh" ]; then
-            bash ./dependencies/vcpkg/bootstrap-vcpkg.sh
-          else
-            echo "./dependencies/vcpkg/bootstrap-vcpkg.sh not found!"
-            exit 1
-          fi
-          ls -la ./triplets || true
-
-      - name: Setup NuGet Credentials for vcpkg
         shell: bash
         run: |
-          echo "Skipping optional NuGet binary cache setup for faster iOS build."
+          set -euo pipefail
+          if [[ ! -f "$VCPKG_ROOT/bootstrap-vcpkg.sh" ]]; then
+            echo "::error::vcpkg bootstrap script not found at $VCPKG_ROOT"
+            exit 1
+          fi
+          bash "$VCPKG_ROOT/bootstrap-vcpkg.sh"
 
-      - name: Configure CMake for iOS
+      - name: Configure CMake for iPhoneOS
+        shell: bash
+        env:
+          SDK_NAME: ${{ inputs.sdk_name || 'iphoneos' }}
+          VCPKG_TRIPLET: ${{ inputs.vcpkg_triplet || 'arm64-ios' }}
         run: |
-          # Fix ZArchive MACOSX_BUNDLE install error for iOS
-          if [ -f "dependencies/ZArchive/CMakeLists.txt" ]; then
-            python3 - <<'EOF'
-          from pathlib import Path
-          p = Path("dependencies/ZArchive/CMakeLists.txt")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace("MACOSX_BUNDLE", "")
-          if "install(TARGETS zarchiveTool" in text and "BUNDLE DESTINATION" not in text:
-              text = text.replace(
-                  "install(TARGETS zarchiveTool",
-                  "install(TARGETS zarchiveTool\n    BUNDLE DESTINATION bin",
-              )
-          p.write_text(text, encoding="utf-8")
-          EOF
-          fi
-
-          SDK_NAME="${{ inputs.sdk_name || 'iphoneos' }}"
-          IOS_SDK="$(xcrun --sdk "${SDK_NAME}" --show-sdk-path)"
-          TRIPLET="${{ inputs.vcpkg_triplet || 'arm64-ios' }}"
-          OVERLAY_ARGS=""
-          if [ -d "${{ github.workspace }}/triplets" ]; then
-            OVERLAY_ARGS="-DVCPKG_OVERLAY_TRIPLETS=${{ github.workspace }}/triplets"
-          fi
-
-          cmake -S . -B build-ios \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_SYSTEM_VERSION=15.0 \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_SYSROOT="${IOS_SDK}" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DVCPKG_TARGET_TRIPLET="${TRIPLET}" \
-            ${OVERLAY_ARGS} \
-            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
-            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
+          set -euo pipefail
+          IOS_SDK="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
+          CMAKE_ARGS=(
+            -S .
+            -B build-ios
             -G Ninja
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_SYSTEM_NAME=iOS
+            -DCMAKE_SYSTEM_VERSION=15.0
+            -DCMAKE_OSX_ARCHITECTURES=arm64
+            "-DCMAKE_OSX_SYSROOT=$IOS_SDK"
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+            "-DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET"
+            "-DVCPKG_OVERLAY_TRIPLETS=$GITHUB_WORKSPACE/triplets"
+            -DBUILD_HEADLESS_DYLIB=ON
+            -DENABLE_WXWIDGETS=OFF
+            -DENABLE_METAL=ON
+            -DENABLE_OPENGL=OFF
+          )
+          cmake "${CMAKE_ARGS[@]}"
 
-      - name: Build MeloCafe
+      - name: Build the declared iOS runtime target
+        shell: bash
         run: |
-          cmake --build build-ios --parallel
+          set -euo pipefail
+          cmake --build build-ios --target CemuBin --parallel
 
-      - name: Package IPA
+      - name: Verify iOS build output (do not fabricate an IPA)
+        shell: bash
         run: |
-          STAGE_DIR="${{ runner.temp }}/ipa_stage"
-          PAYLOAD_DIR="${STAGE_DIR}/Payload"
-          APP_DIR="${PAYLOAD_DIR}/MeloCafe.app"
-          mkdir -p "${APP_DIR}"
-
-          echo "--- Build output candidates ---"
-          find build-ios bin -maxdepth 4 2>/dev/null || true
-
-          BUILT_APP="$(find build-ios bin -maxdepth 4 -name "*.app" -type d 2>/dev/null | head -n 1 || true)"
-          if [ -n "${BUILT_APP}" ]; then
-            cp -R "${BUILT_APP}/." "${APP_DIR}/"
+          set -euo pipefail
+          FRAMEWORK="$GITHUB_WORKSPACE/bin/Cemu.framework"
+          if [[ -d "$FRAMEWORK" ]]; then
+            echo "Cemu framework produced:"
+            find "$FRAMEWORK" -maxdepth 2 -type f -print
           else
-            BIN_PATH="$(find build-ios bin -maxdepth 4 -type f -perm -111 \
-              ! -name "*.dylib" ! -name "*.a" ! -name "*.sh" ! -name "*.py" \
-              ! -path "*/CMakeFiles/*" 2>/dev/null | head -n 1 || true)"
-            if [ -z "${BIN_PATH}" ]; then
-              echo "Built iOS binary/app not found. Check the directory listing above."
-              exit 1
-            fi
-            echo "Using binary: ${BIN_PATH}"
-            cp "${BIN_PATH}" "${APP_DIR}/MeloCafe"
-            chmod +x "${APP_DIR}/MeloCafe"
-            PLIST_PATH="$(find . -name "*Info*.plist" -not -path "./dependencies/*" -not -path "./build-ios/*" | head -n 1 || true)"
-            if [ -n "${PLIST_PATH}" ]; then
-              cp "${PLIST_PATH}" "${APP_DIR}/Info.plist"
-            fi
+            echo "::error::CemuBin did not produce the expected bin/Cemu.framework."
+            find bin build-ios -maxdepth 5 -print 2>/dev/null || true
+            exit 1
           fi
 
-          # Ad-hoc sign for sideloading (PlumeImpactor / SideStore / AltStore)
-          codesign --force --sign - --timestamp=none "${APP_DIR}" || true
+          echo "::error::This source tree currently defines CemuBin as an iOS framework and CemuUiKitGui as a static library; it does not define a UIApplication app-bundle target. A valid sideloadable IPA cannot be made by renaming/copying the framework executable. Add a real iOS host-app target with its own Info.plist and CFBundleExecutable before enabling IPA packaging."
+          exit 1
 
-          mkdir -p dist-ipa
-          (cd "${STAGE_DIR}" && zip -qry "${{ github.workspace }}/dist-ipa/MeloCafe-1.2-ios-arm64.ipa" Payload)
-
-      - name: Upload IPA artifact
+      - name: Upload iOS framework diagnostic artifact
+        if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: melocafe-1.2-ipa-ios-arm64
-          path: ./dist-ipa/MeloCafe-1.2-ios-arm64.ipa
+          name: melocafe-ios-framework-diagnostics
+          path: |
+            bin/Cemu.framework
+            build-ios/compile_commands.json
+          if-no-files-found: ignore
+          retention-days: 7
