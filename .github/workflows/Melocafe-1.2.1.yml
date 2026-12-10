@@ -20,7 +20,7 @@ on:
       ref:
         required: false
         type: string
-        default: "main"
+        default: ""
       vcpkg_triplet:
         required: false
         type: string
