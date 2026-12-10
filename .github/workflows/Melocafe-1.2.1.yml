@@ -58,21 +58,34 @@ jobs:
 
       - name: Bootstrap vcpkg
         run: |
-          bash ./dependencies/vcpkg/bootstrap-vcpkg.sh
+          ls -la dependencies || true
+          if [ -f "./dependencies/vcpkg/bootstrap-vcpkg.sh" ]; then
+            bash ./dependencies/vcpkg/bootstrap-vcpkg.sh
+          else
+            echo "./dependencies/vcpkg/bootstrap-vcpkg.sh not found!"
+            exit 1
+          fi
           ls -la ./triplets || true
 
       - name: Setup NuGet Credentials for vcpkg
         shell: bash
         run: |
-          NUGET_EXE="$(./dependencies/vcpkg/vcpkg fetch nuget | tail -n 1)"
-          mono "${NUGET_EXE}" sources add \
-            -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
-            -storepasswordincleartext \
-            -name "GitHub" \
-            -username "${{ github.repository_owner }}" \
-            -password "${{ secrets.GITHUB_TOKEN }}"
-          mono "${NUGET_EXE}" setapikey "${{ secrets.GITHUB_TOKEN }}" \
-            -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+          if ! command -v mono >/dev/null 2>&1; then
+            brew install mono-libgdiplus || true
+          fi
+          NUGET_EXE="$(./dependencies/vcpkg/vcpkg fetch nuget | tail -n 1 || true)"
+          if [ -n "${NUGET_EXE}" ] && [ -f "${NUGET_EXE}" ] && command -v mono >/dev/null 2>&1; then
+            mono "${NUGET_EXE}" sources add \
+              -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+              -storepasswordincleartext \
+              -name "GitHub" \
+              -username "${{ github.repository_owner }}" \
+              -password "${{ secrets.GITHUB_TOKEN }}" || true
+            mono "${NUGET_EXE}" setapikey "${{ secrets.GITHUB_TOKEN }}" \
+              -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" || true
+          else
+            echo "Skipping NuGet setup (nuget or mono not available)."
+          fi
 
       - name: Configure CMake for iOS
         run: |
