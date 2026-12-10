@@ -6,7 +6,7 @@ on:
       ref:
         description: "Git tag, branch, or commit (e.g., 1.2 or main)"
         required: false
-        default: "main"
+        default: ""
       vcpkg_triplet:
         description: "vcpkg triplet from repo triplets/ directory"
         required: false
@@ -41,9 +41,15 @@ jobs:
       - name: Checkout MeloCafe
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ inputs.ref || github.ref }}
           submodules: "recursive"
           fetch-depth: 0
+
+      - name: Verify checked out source
+        run: |
+          echo "Requested ref: ${{ inputs.ref || github.ref }}"
+          echo "Checked out commit: $(git rev-parse HEAD)"
+          echo "Checked out branch: $(git branch --show-current)"
 
       - name: Install build tools
         run: |
