@@ -1,4 +1,4 @@
-name: Build MeloCafe iOS Device (IPA validation)
+name: Build MeloCafe iOS Device IPA
 
 on:
   workflow_dispatch:
@@ -8,11 +8,11 @@ on:
         required: false
         default: ""
       vcpkg_triplet:
-        description: "Device vcpkg triplet (must be arm64-ios)"
+        description: "iPhone device vcpkg triplet (arm64-ios only)"
         required: false
         default: "arm64-ios"
       sdk_name:
-        description: "Device SDK (iphoneos only)"
+        description: "iPhone device SDK (iphoneos only)"
         required: false
         default: "iphoneos"
   workflow_call:
@@ -52,19 +52,21 @@ jobs:
           VCPKG_TRIPLET: ${{ inputs.vcpkg_triplet || 'arm64-ios' }}
         run: |
           set -euo pipefail
-          if [[ "$SDK_NAME" != "iphoneos" ]]; then
-            echo "::error::This workflow creates device builds only. sdk_name must be iphoneos; simulator builds require a separate workflow and simulator triplet."
+          [[ "$SDK_NAME" == "iphoneos" ]] || {
+            echo "::error::This workflow builds iPhone devices only. sdk_name must be iphoneos."
             exit 1
-          fi
-          if [[ "$VCPKG_TRIPLET" != "arm64-ios" ]]; then
-            echo "::error::iPhone device builds require the arm64-ios vcpkg triplet."
+          }
+          [[ "$VCPKG_TRIPLET" == "arm64-ios" ]] || {
+            echo "::error::iPhone builds require vcpkg_triplet=arm64-ios."
             exit 1
-          fi
-          echo "Validated SDK=$SDK_NAME TRIPLET=$VCPKG_TRIPLET"
+          }
+          echo "SDK=$SDK_NAME"
+          echo "Triplet=$VCPKG_TRIPLET"
 
       - name: Install build tools
+        shell: bash
         run: |
-          brew update
+          set -euo pipefail
           brew install nasm automake libtool
 
       - name: Setup CMake
@@ -76,13 +78,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! -f "$VCPKG_ROOT/bootstrap-vcpkg.sh" ]]; then
-            echo "::error::vcpkg bootstrap script not found at $VCPKG_ROOT"
-            exit 1
-          fi
+          test -f "$VCPKG_ROOT/bootstrap-vcpkg.sh"
           bash "$VCPKG_ROOT/bootstrap-vcpkg.sh"
 
-      - name: Configure CMake for iPhoneOS
+      # MeloCafe.xcodeproj references ../build/Cemu.xcodeproj.
+      # Keep this exact build directory and use Xcode so the nested Cemu
+      # project is generated in the location expected by the app project.
+      - name: Configure Cemu iOS framework with Xcode generator
         shell: bash
         env:
           SDK_NAME: ${{ inputs.sdk_name || 'iphoneos' }}
@@ -90,55 +92,89 @@ jobs:
         run: |
           set -euo pipefail
           IOS_SDK="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
-          CMAKE_ARGS=(
-            -S .
-            -B build-ios
-            -G Ninja
-            -DCMAKE_BUILD_TYPE=Release
-            -DCMAKE_SYSTEM_NAME=iOS
-            -DCMAKE_SYSTEM_VERSION=15.0
-            -DCMAKE_OSX_ARCHITECTURES=arm64
-            "-DCMAKE_OSX_SYSROOT=$IOS_SDK"
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
-            "-DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET"
-            "-DVCPKG_OVERLAY_TRIPLETS=$GITHUB_WORKSPACE/triplets"
-            -DBUILD_HEADLESS_DYLIB=ON
-            -DENABLE_WXWIDGETS=OFF
-            -DENABLE_METAL=ON
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_VERSION=15.0 \
+            -DCMAKE_OSX_SYSROOT="$IOS_SDK" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DVCPKG_TARGET_TRIPLET="$VCPKG_TRIPLET" \
+            -DVCPKG_OVERLAY_TRIPLETS="$GITHUB_WORKSPACE/triplets" \
+            -DBUILD_HEADLESS_DYLIB=ON \
+            -DENABLE_WXWIDGETS=OFF \
+            -DENABLE_METAL=ON \
             -DENABLE_OPENGL=OFF
-          )
-          cmake "${CMAKE_ARGS[@]}"
+          test -d build/Cemu.xcodeproj
 
-      - name: Build the declared iOS runtime target
+      - name: Build MeloCafe app target for iPhoneOS
         shell: bash
         run: |
           set -euo pipefail
-          cmake --build build-ios --target CemuBin --parallel
+          xcodebuild \
+            -project MeloCafe/MeloCafe.xcodeproj \
+            -scheme MeloCafe \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
 
-      - name: Verify iOS build output (do not fabricate an IPA)
+      - name: Validate app bundle and create unsigned IPA
         shell: bash
         run: |
           set -euo pipefail
-          FRAMEWORK="$GITHUB_WORKSPACE/bin/Cemu.framework"
-          if [[ -d "$FRAMEWORK" ]]; then
-            echo "Cemu framework produced:"
-            find "$FRAMEWORK" -maxdepth 2 -type f -print
-          else
-            echo "::error::CemuBin did not produce the expected bin/Cemu.framework."
-            find bin build-ios -maxdepth 5 -print 2>/dev/null || true
+          APP="$GITHUB_WORKSPACE/build/DerivedData/Build/Products/Release-iphoneos/MeloCafe.app"
+          PLIST="$APP/Info.plist"
+          IPA="$GITHUB_WORKSPACE/MeloCafe-ios-arm64-unsigned.ipa"
+
+          [[ -d "$APP" ]] || { echo "::error::MeloCafe.app was not produced at $APP"; exit 1; }
+          [[ -f "$PLIST" ]] || { echo "::error::MeloCafe.app/Info.plist is missing"; exit 1; }
+          plutil -lint "$PLIST"
+
+          EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
+          [[ -n "$EXECUTABLE" && -f "$APP/$EXECUTABLE" && -x "$APP/$EXECUTABLE" ]] || {
+            echo "::error::CFBundleExecutable is missing or does not point to an executable: $EXECUTABLE"
             exit 1
-          fi
+          }
 
-          echo "::error::This source tree currently defines CemuBin as an iOS framework and CemuUiKitGui as a static library; it does not define a UIApplication app-bundle target. A valid sideloadable IPA cannot be made by renaming/copying the framework executable. Add a real iOS host-app target with its own Info.plist and CFBundleExecutable before enabling IPA packaging."
-          exit 1
+          APP_ARCHS="$(lipo -archs "$APP/$EXECUTABLE")"
+          [[ " $APP_ARCHS " == *" arm64 "* ]] || {
+            echo "::error::Expected arm64 device executable, got: $APP_ARCHS"
+            exit 1
+          }
 
-      - name: Upload iOS framework diagnostic artifact
-        if: always()
+          [[ -d "$APP/Frameworks/Cemu.framework" ]] || {
+            echo "::error::Embedded Cemu.framework is missing from MeloCafe.app"
+            exit 1
+          }
+          CEMU_EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Frameworks/Cemu.framework/Info.plist")"
+          [[ -f "$APP/Frameworks/Cemu.framework/$CEMU_EXECUTABLE" ]] || {
+            echo "::error::Cemu.framework executable is missing"
+            exit 1
+          }
+
+          EXTENSION="$(find "$APP" -type d -name 'MeloCafeMemoryHelper.appex' -print -quit)"
+          [[ -n "$EXTENSION" && -f "$EXTENSION/Info.plist" ]] || {
+            echo "::error::Embedded MeloCafeMemoryHelper.appex or its Info.plist is missing"
+            exit 1
+          }
+
+          rm -rf "$GITHUB_WORKSPACE/Payload"
+          mkdir -p "$GITHUB_WORKSPACE/Payload"
+          ditto "$APP" "$GITHUB_WORKSPACE/Payload/MeloCafe.app"
+          ditto -c -k --sequesterRsrc --keepParent "$GITHUB_WORKSPACE/Payload" "$IPA"
+          unzip -t "$IPA"
+          unzip -Z1 "$IPA" | grep -Fx 'Payload/MeloCafe.app/Info.plist'
+          echo "Created unsigned device IPA: $IPA"
+          echo "App executable: $EXECUTABLE ($APP_ARCHS)"
+
+      - name: Upload unsigned iPhone IPA
         uses: actions/upload-artifact@v6
         with:
-          name: melocafe-ios-framework-diagnostics
-          path: |
-            bin/Cemu.framework
-            build-ios/compile_commands.json
-          if-no-files-found: ignore
-          retention-days: 7
+          name: MeloCafe-ios-arm64-unsigned-IPA
+          path: MeloCafe-ios-arm64-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
