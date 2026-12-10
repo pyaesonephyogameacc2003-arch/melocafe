@@ -1,18 +1,106 @@
-name: Build check
-on: 
-  pull_request:
-    paths-ignore:
-      - "*.md"
-    types:
-      - opened
-      - synchronize
-      - reopened
-  push:
-    paths-ignore:
-      - "*.md"
-    branches:
-      - main
+  build-ios:
+    runs-on: macos-14
+    steps:
+      - name: "Checkout repo"
+        uses: actions/checkout@v6
+        with:
+          submodules: "recursive"
 
-jobs:
-  build:
-    uses: ./.github/workflows/build.yml
+      - name: Setup release mode parameters
+        run: |
+          echo "BUILD_MODE=Release" >> $GITHUB_ENV
+          echo "BUILD_FLAGS=" >> $GITHUB_ENV
+          echo "Build mode is Release"
+
+      - name: Setup build flags for version
+        if: ${{ inputs.next_version_major != '' }}
+        run: |
+          echo "[INFO] Version ${{ inputs.next_version_major }}.${{ inputs.next_version_minor }}"
+          echo "BUILD_FLAGS=${{ env.BUILD_FLAGS }} -DEMULATOR_VERSION_MAJOR=${{ inputs.next_version_major }} -DEMULATOR_VERSION_MINOR=${{ inputs.next_version_minor }}" >> $GITHUB_ENV
+
+      - name: "Install system dependencies"
+        run: |
+          brew update
+          brew install nasm automake libtool
+
+      - name: "Install MoltenVK"
+        run: |
+          curl -L -O https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.1/MoltenVK-macos-privateapi.tar
+          tar xf MoltenVK-macos-privateapi.tar
+          mkdir -p "${{ runner.temp }}/moltenvk-ios"
+          cp -R MoltenVK/MoltenVK/dynamic/dylib/iOS/libMoltenVK.dylib "${{ runner.temp }}/moltenvk-ios/" || true
+
+      - name: "Setup cmake"
+        uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: '3.29.0'
+
+      - name: "Bootstrap vcpkg"
+        run: |
+          bash ./dependencies/vcpkg/bootstrap-vcpkg.sh
+
+      - name: 'Setup NuGet Credentials for vcpkg'
+        shell: 'bash'
+        run: |
+          mono `./dependencies/vcpkg/vcpkg fetch nuget | tail -n 1` \
+          sources add \
+          -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+          -storepasswordincleartext \
+          -name "GitHub" \
+          -username "${{ github.repository_owner }}" \
+          -password "${{ secrets.GITHUB_TOKEN }}"
+          mono `./dependencies/vcpkg/vcpkg fetch nuget | tail -n 1` \
+          setapikey "${{ secrets.GITHUB_TOKEN }}" \
+          -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+
+      - name: "Configure CMake for iOS"
+        run: |
+          IOS_TOOLCHAIN="$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk"
+          cmake -S . -B build-ios ${{ env.BUILD_FLAGS }} \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_MODE }} \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_SYSROOT="${IOS_TOOLCHAIN}" \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED=NO \
+            -G Ninja
+
+      - name: "Build Cemu for iOS"
+        run: |
+          cmake --build build-ios
+
+      - name: "Package unsigned IPA"
+        run: |
+          APP_NAME="Cemu.app"
+          STAGE_DIR="${{ runner.temp }}/ipa_stage"
+          PAYLOAD_DIR="${STAGE_DIR}/Payload"
+          mkdir -p "${PAYLOAD_DIR}/${APP_NAME}"
+
+          # Build output binary path (adjust if your CMake outputs to a different path)
+          if [ -f "bin/Cemu_release" ]; then
+            cp "bin/Cemu_release" "${PAYLOAD_DIR}/${APP_NAME}/Cemu"
+          elif [ -f "bin/Cemu" ]; then
+            cp "bin/Cemu" "${PAYLOAD_DIR}/${APP_NAME}/Cemu"
+          else
+            echo "Built iOS binary not found in bin/"
+            exit 1
+          fi
+
+          chmod +x "${PAYLOAD_DIR}/${APP_NAME}/Cemu"
+
+          # Copy Info.plist if present
+          if [ -f "src/resource/Info.plist" ]; then
+            cp "src/resource/Info.plist" "${PAYLOAD_DIR}/${APP_NAME}/Info.plist"
+          fi
+
+          # Ad-hoc sign binary without Apple Developer certificate
+          codesign --force --sign - "${PAYLOAD_DIR}/${APP_NAME}/Cemu" || true
+
+          mkdir -p bin/ios
+          (cd "${STAGE_DIR}" && zip -qry "${{ github.workspace }}/bin/ios/Cemu-unsigned.ipa" Payload)
+
+      - name: "Upload IPA artifact"
+        uses: actions/upload-artifact@v6
+        with:
+          name: cemu-ipa-ios-arm64
+          path: ./bin/ios/Cemu-unsigned.ipa
