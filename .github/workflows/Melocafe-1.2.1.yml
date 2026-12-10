@@ -37,7 +37,7 @@ env:
 
 jobs:
   build-melocafe-ios:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout MeloCafe
         uses: actions/checkout@v6
