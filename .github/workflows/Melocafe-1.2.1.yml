@@ -133,6 +133,16 @@ jobs:
           [[ -d "$APP" ]] || { echo "::error::MeloCafe.app was not produced at $APP"; exit 1; }
           [[ -f "$PLIST" ]] || { echo "::error::MeloCafe.app/Info.plist is missing"; exit 1; }
           plutil -lint "$PLIST"
+          APP_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+          APP_PACKAGE_TYPE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$PLIST")"
+          [[ "$APP_BUNDLE_ID" == "com.pyaesonephyogameacc2003.MeloCafe" ]] || {
+            echo "::error::Unexpected app bundle identifier: $APP_BUNDLE_ID"
+            exit 1
+          }
+          [[ "$APP_PACKAGE_TYPE" == "APPL" ]] || {
+            echo "::error::MeloCafe product is not an iOS application bundle: $APP_PACKAGE_TYPE"
+            exit 1
+          }
 
           EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
           [[ -n "$EXECUTABLE" && -f "$APP/$EXECUTABLE" && -x "$APP/$EXECUTABLE" ]] || {
@@ -159,6 +169,11 @@ jobs:
           EXTENSION="$(find "$APP" -type d -name 'MeloCafeMemoryHelper.appex' -print -quit)"
           [[ -n "$EXTENSION" && -f "$EXTENSION/Info.plist" ]] || {
             echo "::error::Embedded MeloCafeMemoryHelper.appex or its Info.plist is missing"
+            exit 1
+          }
+          EXTENSION_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXTENSION/Info.plist")"
+          [[ "$EXTENSION_BUNDLE_ID" == "$APP_BUNDLE_ID".* ]] || {
+            echo "::error::Memory Helper bundle ID must be nested under the app bundle ID: $EXTENSION_BUNDLE_ID"
             exit 1
           }
 
