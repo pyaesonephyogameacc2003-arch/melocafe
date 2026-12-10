@@ -545,7 +545,7 @@
 				OTHER_CFLAGS = "";
 				OTHER_CPLUSPLUSFLAGS = "$(OTHER_CFLAGS)";
 				OTHER_LDFLAGS = "-Wl,-lc++abi";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.-YourName-.MeloCafe";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.pyaesonephyogameacc2003.MeloCafe";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -607,7 +607,7 @@
 				OTHER_CFLAGS = "";
 				OTHER_CPLUSPLUSFLAGS = "$(OTHER_CFLAGS)";
 				OTHER_LDFLAGS = "-Wl,-lc++abi";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.-YourName-.MeloCafe";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.pyaesonephyogameacc2003.MeloCafe";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -639,7 +639,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.-YourName-.MeloCafe.MemoryHelper";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.pyaesonephyogameacc2003.MeloCafe.MemoryHelper";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -668,7 +668,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.-YourName-.MeloCafe.MemoryHelper";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.pyaesonephyogameacc2003.MeloCafe.MemoryHelper";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -693,7 +693,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.-YourName-.MeloCafe.MemoryTests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.pyaesonephyogameacc2003.MeloCafe.MemoryTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -716,7 +716,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.-YourName-.MeloCafe.MemoryTests";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.pyaesonephyogameacc2003.MeloCafe.MemoryTests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
