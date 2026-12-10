@@ -6,7 +6,7 @@ on:
       ref:
         description: "Git tag, branch, or commit (e.g., 1.2 or main)"
         required: false
-        default: "main"
+        default: ""
       vcpkg_triplet:
         description: "vcpkg triplet from repo triplets/ directory"
         required: false
@@ -20,7 +20,7 @@ on:
       ref:
         required: false
         type: string
-        default: "main"
+        default: ""
       vcpkg_triplet:
         required: false
         type: string
@@ -41,7 +41,7 @@ jobs:
       - name: Checkout MeloCafe
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ inputs.ref || github.ref }}
           submodules: "recursive"
           fetch-depth: 0
 

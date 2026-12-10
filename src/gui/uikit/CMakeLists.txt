@@ -3,7 +3,13 @@ add_library(CemuUiKitGui STATIC
   NativeKeyboard.mm
 )
 
-cemu_use_precompiled_header(CemuUiKitGui)
+# NativeKeyboard.mm is compiled with -fobjc-arc below. The target-wide PCH
+# is generated without that source-specific flag, which makes Clang reject
+# the PCH when compiling NativeKeyboard.mm. Disable PCH explicitly for this
+# target so inherited/global PCH settings cannot add -include cmake_pch.
+set_target_properties(CemuUiKitGui PROPERTIES
+  DISABLE_PRECOMPILE_HEADERS ON
+)
 
 target_link_libraries(CemuUiKitGui PRIVATE
   CemuCommon
