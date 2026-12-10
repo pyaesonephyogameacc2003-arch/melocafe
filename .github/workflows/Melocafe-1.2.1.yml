@@ -32,7 +32,6 @@ on:
 
 env:
   VCPKG_ROOT: "${{ github.workspace }}/dependencies/vcpkg"
-  VCPKG_BINARY_SOURCES: "clear;nuget,GitHub,readwrite"
   VCPKG_FORCE_DOWNLOADED_BINARIES: "true"
 
 jobs:
@@ -70,22 +69,7 @@ jobs:
       - name: Setup NuGet Credentials for vcpkg
         shell: bash
         run: |
-          if ! command -v mono >/dev/null 2>&1; then
-            brew install mono-libgdiplus || true
-          fi
-          NUGET_EXE="$(./dependencies/vcpkg/vcpkg fetch nuget | tail -n 1 || true)"
-          if [ -n "${NUGET_EXE}" ] && [ -f "${NUGET_EXE}" ] && command -v mono >/dev/null 2>&1; then
-            mono "${NUGET_EXE}" sources add \
-              -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
-              -storepasswordincleartext \
-              -name "GitHub" \
-              -username "${{ github.repository_owner }}" \
-              -password "${{ secrets.GITHUB_TOKEN }}" || true
-            mono "${NUGET_EXE}" setapikey "${{ secrets.GITHUB_TOKEN }}" \
-              -source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" || true
-          else
-            echo "Skipping NuGet setup (nuget or mono not available)."
-          fi
+          echo "Skipping optional NuGet binary cache setup for faster iOS build."
 
       - name: Configure CMake for iOS
         run: |
