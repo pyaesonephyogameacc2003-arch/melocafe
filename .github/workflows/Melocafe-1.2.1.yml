@@ -73,6 +73,22 @@ jobs:
 
       - name: Configure CMake for iOS
         run: |
+          # Fix ZArchive MACOSX_BUNDLE install error for iOS
+          if [ -f "dependencies/ZArchive/CMakeLists.txt" ]; then
+            python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("dependencies/ZArchive/CMakeLists.txt")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace("MACOSX_BUNDLE", "")
+          if "install(TARGETS zarchiveTool" in text and "BUNDLE DESTINATION" not in text:
+              text = text.replace(
+                  "install(TARGETS zarchiveTool",
+                  "install(TARGETS zarchiveTool\n    BUNDLE DESTINATION bin",
+              )
+          p.write_text(text, encoding="utf-8")
+          EOF
+          fi
+
           SDK_NAME="${{ inputs.sdk_name || 'iphoneos' }}"
           IOS_SDK="$(xcrun --sdk "${SDK_NAME}" --show-sdk-path)"
           TRIPLET="${{ inputs.vcpkg_triplet || 'arm64-ios' }}"
